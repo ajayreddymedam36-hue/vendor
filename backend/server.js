@@ -28,11 +28,14 @@ const adminRoutes = require('./routes/adminRoutes');
 const { refreshMonitoringTimer } = require('./services/proactiveMonitorService');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(
   cors({
-    origin: [process.env.CLIENT_URL || 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5173'],
+    origin: process.env.VERCEL
+      ? true
+      : [process.env.CLIENT_URL || 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5173'],
     credentials: true,
   })
 );
