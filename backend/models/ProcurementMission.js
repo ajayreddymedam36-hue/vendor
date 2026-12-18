@@ -95,6 +95,10 @@ const procurementMissionSchema = new mongoose.Schema(
       type: [mongoose.Schema.Types.Mixed],
       default: [],
     },
+    memoryStatus: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     missingInformation: {
       type: [String],
       default: [],

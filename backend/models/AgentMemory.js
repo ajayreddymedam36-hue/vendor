@@ -7,6 +7,17 @@ const agentMemorySchema = new mongoose.Schema(
       default: 'NexaTech Manufacturing',
       index: true,
     },
+    scope: {
+      type: String,
+      enum: ['user', 'organization'],
+      default: 'user',
+      index: true,
+    },
+    memoryKey: {
+      type: String,
+      default: '',
+      index: true,
+    },
     memoryType: {
       type: String,
       enum: [
@@ -15,6 +26,8 @@ const agentMemorySchema = new mongoose.Schema(
         'negotiation_outcome',
         'performance_insight',
         'approved_recommendation',
+        'product_requirement',
+        'budget_constraint',
       ],
       required: true,
     },
@@ -63,6 +76,30 @@ const agentMemorySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null,
+      index: true,
+    },
+    hindsightBankId: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    hindsightDocumentId: {
+      type: String,
+      default: '',
+      index: true,
+    },
+    syncStatus: {
+      type: String,
+      enum: ['synced', 'fallback_only', 'failed', 'not_configured'],
+      default: 'not_configured',
+    },
+    syncError: {
+      type: String,
+      default: '',
+    },
+    lastSyncedAt: {
+      type: Date,
+      default: null,
     },
     isActive: {
       type: Boolean,
@@ -72,6 +109,7 @@ const agentMemorySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-agentMemorySchema.index({ company: 1, memoryType: 1, createdAt: -1 });
+agentMemorySchema.index({ company: 1, scope: 1, createdBy: 1, isActive: 1, createdAt: -1 });
+agentMemorySchema.index({ company: 1, createdBy: 1, memoryKey: 1, isActive: 1 });
 
 module.exports = mongoose.model('AgentMemory', agentMemorySchema);

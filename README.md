@@ -15,7 +15,7 @@ VendorIQ is an AI-powered procurement intelligence platform built for **NexaTech
   - Deterministic formula: `Final Score = (Price × 0.30) + (Delivery × 0.25) + (Quality × 0.25) + (Reliability × 0.20)`
   - Explains why the top vendor beats cheaper alternatives, calculates cost savings in INR (`₹`), supports human override with a recorded reason, and includes a live What-If Procurement Simulator.
 - **AI Risk Early-Warning System**: Evaluates repeated delivery delays, rising product complaints, price spikes (`>10%`), expiring/expired contracts, missing compliance docs, and declining performance. Marks vendors with `<3` historical records as **Preliminary Risk Assessments**.
-- **VendorIQ Intelligence Copilot & Negotiation Assistant**: Natural-language Q&A strictly grounded in MongoDB records + tone-controlled negotiation message generator with edit/copy/save and explicit user send confirmation.
+- **VendorIQ Intelligence Copilot, Hindsight Memory & Negotiation Assistant**: Natural-language Q&A strictly grounded in MongoDB records with [Hindsight](https://github.com/vectorize-io/hindsight) long-term conversational memory (`retain` / `recall` isolated per user & business, plus automatic MongoDB fallback), alongside a tone-controlled negotiation message generator with explicit user send confirmation.
 - **Purchase Order Lifecycle & Analytics**: End-to-end PO creation, human approval, delivery tracking (auto-updates vendor SLA stats), printable PO view, filtered analytics, and downloadable CSV reports.
 
 ---
@@ -57,6 +57,7 @@ cp .env.example backend/.env
 Configure `MONGO_URI` (local MongoDB or MongoDB Atlas) and `JWT_SECRET`.
 - If a local `mongod` service is unavailable and `USE_MEMORY_DB_FALLBACK=true`, VendorIQ automatically boots an embedded MongoDB instance via `mongodb-memory-server` so the demo works reliably out of the box.
 - Optionally set `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) or `LLM_PROVIDER=gemini` (with `GEMINI_API_KEY`). Leave blank to run in **Deterministic Demo Intelligence Mode**.
+- Optionally configure **Hindsight Long-Term Agent Memory** via `HINDSIGHT_API_URL` and `HINDSIGHT_API_KEY` (see [docs/HINDSIGHT_MEMORY.md](docs/HINDSIGHT_MEMORY.md)). When `HINDSIGHT_API_URL` is omitted or unreachable, VendorIQ automatically falls back to scoped MongoDB `AgentMemory`.
 
 ### 2. Install & Run Backend
 ```bash

@@ -1,7 +1,10 @@
 const ProcurementMission = require('../models/ProcurementMission');
 const AgentExecutionLog = require('../models/AgentExecutionLog');
 const { AGENT_CATALOG, AGENT_RUNNERS } = require('./specializedAgents');
-const { retrieveRelevantMemory, storeBusinessMemory } = require('../services/agentMemoryService');
+const {
+  recallMemoriesWithContext,
+  retainMemoryWithStatus,
+} = require('../services/agentMemoryService');
 const { generateLlmResponse } = require('../services/llmService');
 
 const parseMissionIntent = (objective = '') => {
@@ -354,10 +357,12 @@ const runMissionExecution = async (missionId, userId = null, startFromStepIndex 
     }`,
   });
 
-  // Persist Business Memory for future missions
+  // Retain selective procurement decision into Hindsight (+ MongoDB metadata/fallback)
   if (selected) {
-    await storeBusinessMemory({
+    const retainOutcome = await retainMemoryWithStatus({
       company: mission.company,
+      scope: userId ? 'user' : 'organization',
+      memoryKey: `mission_${mission.missionCode}`,
       memoryType: 'procurement_decision',
       vendor: selected.vendorId,
       vendorName: selected.vendorName,
@@ -375,6 +380,19 @@ const runMissionExecution = async (missionId, userId = null, startFromStepIndex 
       confidence: 88,
       sourceMission: mission._id,
       createdBy: userId,
+      context: `Procurement Mission ${mission.missionCode}`,
+    });
+
+    await AgentExecutionLog.create({
+      mission: mission._id,
+      missionCode: mission.missionCode,
+      agentId: 'master_orchestrator',
+      agentName: 'Master Orchestrator',
+      eventType: retainOutcome.hindsightSynced ? 'MEMORY_RETAINED' : 'MEMORY_FALLBACK',
+      status: finalStatus,
+      message: retainOutcome.hindsightSynced
+        ? `Retained decision for ${selected.vendorName} into Hindsight bank (${retainOutcome.hindsightResult.bankId}).`
+        : `Stored decision for ${selected.vendorName} in MongoDB fallback (${retainOutcome.warning || 'Hindsight unconfigured'}).`,
     });
   }
 
@@ -387,10 +405,13 @@ const runMissionExecution = async (missionId, userId = null, startFromStepIndex 
 const createAndLaunchMission = async ({ objective, user, awaitCompletion = false }) => {
   const company = user?.company || 'NexaTech Manufacturing';
   const parsedIntent = parseMissionIntent(objective);
-  const memories = await retrieveRelevantMemory({
+  const recallBundle = await recallMemoriesWithContext({
     company,
+    userId: user?._id || null,
+    query: objective,
     productKeyword: parsedIntent.productKeyword,
   });
+  const memories = recallBundle.memories || [];
 
   const { steps, summary } = await buildDynamicPlan({ objective, parsedIntent, memories });
   const missionCode = `MSN-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
@@ -403,15 +424,33 @@ const createAndLaunchMission = async ({ objective, user, awaitCompletion = false
     status: 'Planning',
     orchestratorSummary: summary,
     plan: steps,
+    sharedContext: {
+      recalledMemoryHints: recallBundle.hints,
+      memoryRetrievalStatus: recallBundle.retrievalStatus,
+    },
     memoryUsed: memories.map((m) => ({
-      id: m._id,
+      id: m._id || m.id,
       memoryType: m.memoryType,
       title: m.title,
-      summary: m.summary,
+      summary: m.summary || m.text,
       vendorName: m.vendorName,
+      source: m.source || recallBundle.retrievalStatus.primarySource,
     })),
+    memoryStatus: recallBundle.retrievalStatus,
     createdBy: user?._id || null,
     startedAt: new Date(),
+  });
+
+  await AgentExecutionLog.create({
+    mission: mission._id,
+    missionCode: mission.missionCode,
+    agentId: 'master_orchestrator',
+    agentName: 'Master Orchestrator',
+    eventType: recallBundle.retrievalStatus.hindsightAvailable ? 'MEMORY_RECALLED' : 'MEMORY_FALLBACK',
+    status: 'Planning',
+    message: recallBundle.retrievalStatus.hindsightAvailable
+      ? `Hindsight recall retrieved ${memories.length} relevant memory item(s) from isolated bank.`
+      : recallBundle.retrievalStatus.warning || `Recalled ${memories.length} record(s) from MongoDB fallback.`,
   });
 
   await AgentExecutionLog.create({

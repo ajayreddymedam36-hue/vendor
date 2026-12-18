@@ -1066,6 +1066,7 @@ const seedDemoData = async ({ forceReset = false } = {}) => {
   await AgentMemory.insertMany([
     {
       company: 'NexaTech Manufacturing',
+      scope: 'organization',
       memoryType: 'vendor_preference',
       vendor: vMap['Apex Microsystems Pvt Ltd']._id,
       vendorName: 'Apex Microsystems Pvt Ltd',
@@ -1080,6 +1081,7 @@ const seedDemoData = async ({ forceReset = false } = {}) => {
     },
     {
       company: 'NexaTech Manufacturing',
+      scope: 'organization',
       memoryType: 'performance_insight',
       vendor: vMap['BudgetTech Distributors']._id,
       vendorName: 'BudgetTech Distributors',
@@ -1094,6 +1096,7 @@ const seedDemoData = async ({ forceReset = false } = {}) => {
     },
     {
       company: 'NexaTech Manufacturing',
+      scope: 'organization',
       memoryType: 'approved_recommendation',
       vendor: vMap['Kaveri Precision Electronics']._id,
       vendorName: 'Kaveri Precision Electronics',

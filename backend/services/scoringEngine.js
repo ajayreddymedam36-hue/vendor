@@ -115,6 +115,7 @@ const scoreQuotationCandidates = (rawQuotations, customWeights = DEFAULT_WEIGHTS
       vendorStatus: vendor.status || 'Active',
       productName: q.productName,
       category: q.category,
+      specifications: q.specifications || '',
       quantity: q.quantity,
       unitPrice,
       taxPercent: q.taxPercent ?? 18,

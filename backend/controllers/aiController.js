@@ -1,6 +1,7 @@
 const { handleProcurementQuery } = require('../services/aiAssistantService');
 const { generateNegotiationDraft, saveNegotiationRecord } = require('../services/negotiationService');
 const { isLlmConfigured } = require('../services/llmService');
+const { getMemorySystemStatus } = require('../services/agentMemoryService');
 const NegotiationHistory = require('../models/NegotiationHistory');
 
 const queryAssistant = async (req, res, next) => {
@@ -13,7 +14,7 @@ const queryAssistant = async (req, res, next) => {
       });
     }
 
-    const result = await handleProcurementQuery(question);
+    const result = await handleProcurementQuery(question, req.user);
     res.json({
       success: true,
       data: result,
@@ -82,11 +83,13 @@ const getNegotiationHistory = async (req, res, next) => {
 
 const getAiStatus = async (req, res) => {
   const provider = isLlmConfigured();
+  const memoryStatus = await getMemorySystemStatus(req.user);
   res.json({
     success: true,
     data: {
       llmConfigured: Boolean(provider),
       provider: provider || 'deterministic-demo',
+      memoryStatus,
       note: provider
         ? `Connected to ${provider.toUpperCase()} API (server-side env). All scoring & risk metrics remain 100% deterministic.`
         : 'Running in Deterministic Demo Intelligence Mode (no external LLM API key required). All calculations use real MongoDB records.',

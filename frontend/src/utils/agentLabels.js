@@ -24,6 +24,9 @@ const EVENT_LABELS = {
   APPROVAL_DECIDED: 'Decision Recorded',
   MISSION_COMPLETED: 'Mission Finished',
   PROACTIVE_TRIGGER: 'Automated Check',
+  MEMORY_RECALLED: 'Memory Recalled',
+  MEMORY_RETAINED: 'Memory Retained',
+  MEMORY_FALLBACK: 'Memory Fallback',
 };
 
 const EVIDENCE_KEY_LABELS = {

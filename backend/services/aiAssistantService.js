@@ -6,6 +6,8 @@ const RiskAssessment = require('../models/RiskAssessment');
 const Contract = require('../models/Contract');
 const { scoreQuotationCandidates } = require('./scoringEngine');
 const { generateLlmResponse } = require('./llmService');
+const { recallMemoriesWithContext, retainMemoryWithStatus } = require('./agentMemoryService');
+const { extractSelectiveMemories } = require('./memoryExtractorService');
 
 // 1. Vendor Search
 const searchVendors = async ({ queryText = '', category = null, minQuality = 0 } = {}) => {
@@ -203,10 +205,12 @@ const generateRecommendation = async ({ productKeyword = '', quantity = null } =
   return { found: true, productName: firstProduct, quantity: quantity || candidates[0].quantity, ...scored };
 };
 
-// Main grounded NL query handler
-const handleProcurementQuery = async (question) => {
+// Main grounded NL query handler integrated with Hindsight Recall & Selective Retain
+const handleProcurementQuery = async (question, user = null) => {
   const q = (question || '').trim();
   const ql = q.toLowerCase();
+  const company = user?.company || 'NexaTech Manufacturing';
+  const userId = user?._id || null;
 
   if (!q) {
     return {
@@ -215,6 +219,9 @@ const handleProcurementQuery = async (question) => {
       evidence: [],
       metrics: {},
       suggestedActions: [],
+      recalledMemories: [],
+      retainedMemories: [],
+      memoryStatus: { hindsightAvailable: false, fallbackUsed: false },
       mode: 'deterministic-grounded',
     };
   }
@@ -228,8 +235,24 @@ const handleProcurementQuery = async (question) => {
   const qtyMatch = ql.match(/\b(\d{1,5})\s+(?:units?|pcs|pieces|laptops?|boxes?|boards?|sensors?|items?)/i);
   const requestedQty = qtyMatch ? Number(qtyMatch[1]) : null;
 
-  const productKeywords = ['laptop', 'pcb', 'controller', 'box', 'carton', 'steel', 'fastener', 'freight', 'toner', 'paper', 'sensor'];
+  const productKeywords = ['laptop', 'pcb', 'controller', 'box', 'carton', 'steel', 'fastener', 'freight', 'toner', 'paper', 'sensor', 'monitor', 'printer'];
   const mentionedProduct = productKeywords.find((pk) => ql.includes(pk)) || '';
+
+  // Step 1: Hindsight RECALL before generating response (isolated per user & company)
+  const recallBundle = await recallMemoriesWithContext({
+    company,
+    userId,
+    query: q,
+    productKeyword: mentionedProduct,
+    vendorIds: mentionedVendor ? [mentionedVendor._id] : [],
+    limit: 6,
+  });
+  const recalledMemories = recallBundle.memories || [];
+  const memoryHints = recallBundle.hints || {};
+  const memoryStatus = recallBundle.retrievalStatus || {};
+
+  // Step 2: Detect whether the message contains durable preferences/decisions to selectively retain
+  const candidateMemories = extractSelectiveMemories(q, { knownVendors: allVendors });
 
   let intent = 'general';
   let groundedFacts = {};
@@ -238,7 +261,74 @@ const handleProcurementQuery = async (question) => {
   let metrics = {};
   let suggestedActions = [];
 
-  if (/expir|contract|renewal/.test(ql)) {
+  const isPureStatementWithNoQuery =
+    candidateMemories.length > 0 &&
+    !/\?$/.test(q) &&
+    !/^(find|show|compare|which|what|who|how|explain|list|recommend|get|search)\b/i.test(q);
+
+  if (isPureStatementWithNoQuery) {
+    intent = 'memory_retained';
+    deterministicAnswer = candidateMemories
+      .map((c) => `Noted and recorded: ${c.summary}`)
+      .join('\n');
+    evidence = candidateMemories.map((c) => ({
+      label: c.title,
+      value: c.structuredData?.budgetInr
+        ? `₹${c.structuredData.budgetInr.toLocaleString('en-IN')}`
+        : c.vendorName || c.productName || 'Saved Preference',
+    }));
+    metrics = { extractedMemoriesCount: candidateMemories.length };
+    suggestedActions = ['Find laptops for my company.', 'Which vendor did I select previously and why?'];
+    groundedFacts = { candidateMemories };
+  } else if (
+    /(?:which|what|who).*(?:select|chose|picked|chosen).*(?:previous|earlier|before|last)|why.*select|previous.*(?:vendor|selection|decision)|(?:my|current)\s+(?:budget|preference|preferred)/i.test(
+      ql
+    )
+  ) {
+    intent = 'memory_recall';
+    const isBudgetAsk = /budget|limit|price cap/i.test(ql);
+    const isSelectionAsk = /select|chose|picked|chosen|why/i.test(ql);
+
+    if (isBudgetAsk && memoryHints.activeBudgetInr) {
+      deterministicAnswer = `Your current active unit budget is ₹${memoryHints.activeBudgetInr.toLocaleString(
+        'en-IN'
+      )} based on your saved procurement context.`;
+      evidence = [
+        { label: 'Active Budget Ceiling', value: `₹${memoryHints.activeBudgetInr.toLocaleString('en-IN')}` },
+        { label: 'Memory Source', value: memoryStatus.primarySource },
+      ];
+      metrics = { activeBudgetInr: memoryHints.activeBudgetInr };
+      suggestedActions = ['Find laptops for my company.'];
+      groundedFacts = { activeBudgetInr: memoryHints.activeBudgetInr, recalledMemories };
+    } else if (isSelectionAsk && memoryHints.vendorSelections?.length > 0) {
+      const latest = memoryHints.vendorSelections[0];
+      deterministicAnswer = `Previously, you selected **${latest.vendorName}**${
+        latest.reason ? ` because ${latest.reason}` : ''
+      }.`;
+      evidence = memoryHints.vendorSelections.slice(0, 3).map((s) => ({
+        label: s.vendorName,
+        value: s.reason || 'Recorded selection decision',
+      }));
+      metrics = { recalledSelections: memoryHints.vendorSelections.length };
+      suggestedActions = ['Compare quotations', 'Open Agent Activity History -> Agent Memory'];
+      groundedFacts = { latestSelection: latest, recalledMemories };
+    } else if (recalledMemories.length > 0 && !isSelectionAsk && !isBudgetAsk) {
+      deterministicAnswer =
+        `Here are your relevant saved procurement preferences:\n` +
+        recalledMemories.map((m) => `• ${m.title}: ${m.summary || m.text}`).join('\n');
+      evidence = recalledMemories.slice(0, 4).map((m) => ({
+        label: m.title,
+        value: m.source || memoryStatus.primarySource,
+      }));
+      groundedFacts = { recalledMemories };
+    } else {
+      deterministicAnswer =
+        'No matching personal preference or previous vendor selection memory was found for your account.';
+      evidence = [{ label: 'Memory Source', value: memoryStatus.primarySource || 'none' }];
+      suggestedActions = ['Tell me your preferred vendor or budget to remember it for future queries.'];
+      groundedFacts = { recalledMemories: [] };
+    }
+  } else if (/expir|contract|renewal/.test(ql)) {
     intent = 'expiring_contracts';
     const now = new Date();
     const soonThreshold = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
@@ -410,26 +500,76 @@ const handleProcurementQuery = async (question) => {
       suggestedActions = ['Compare full quotation matrix', 'Negotiate lower rate with top-scored vendor'];
       groundedFacts = { cheapest, best };
     }
-  } else if (/which vendor|select|recommend|should i/.test(ql)) {
+  } else if (/which vendor|select|recommend|should i|find\b/i.test(ql)) {
     intent = 'vendor_recommendation';
     const rec = await generateRecommendation({ productKeyword: mentionedProduct, quantity: requestedQty });
     if (!rec.found) {
       deterministicAnswer = 'No matching quotations found in the database to generate a procurement recommendation.';
     } else {
-      const b = rec.bestOption;
+      // Apply recalled user preferences (warranty, budget, brand) onto ranked candidates
+      let candidates = [...rec.ranked];
+      const appliedConstraintNotes = [];
+
+      if (memoryHints.minWarrantyYears) {
+        const minMonths = memoryHints.minWarrantyYears * 12;
+        const warrantyEligible = candidates.filter((c) => (c.warrantyMonths ?? 0) >= minMonths);
+        if (warrantyEligible.length > 0) {
+          candidates = warrantyEligible;
+          appliedConstraintNotes.push(
+            `Applied recalled minimum ${memoryHints.minWarrantyYears}-year (${minMonths}-month) warranty requirement`
+          );
+        } else {
+          appliedConstraintNotes.push(
+            `Note: None of the current quotations meet your recalled ${memoryHints.minWarrantyYears}-year warranty requirement`
+          );
+        }
+      }
+
+      if (memoryHints.activeBudgetInr) {
+        const withinBudget = candidates.filter((c) => c.unitPrice <= memoryHints.activeBudgetInr);
+        if (withinBudget.length > 0) {
+          candidates = withinBudget;
+          appliedConstraintNotes.push(
+            `Filtered within recalled unit budget of ₹${memoryHints.activeBudgetInr.toLocaleString('en-IN')}`
+          );
+        } else {
+          appliedConstraintNotes.push(
+            `Warning: Current quotations exceed your recalled unit budget of ₹${memoryHints.activeBudgetInr.toLocaleString('en-IN')}`
+          );
+        }
+      }
+
+      if (memoryHints.preferredBrands?.length) {
+        const brandRegex = new RegExp(memoryHints.preferredBrands.join('|'), 'i');
+        const brandMatched = candidates.filter(
+          (c) => brandRegex.test(c.specifications || '') || brandRegex.test(c.productName || '')
+        );
+        if (brandMatched.length > 0) {
+          candidates = brandMatched;
+          appliedConstraintNotes.push(`Prioritized recalled preferred brand (${memoryHints.preferredBrands.join(', ')})`);
+        } else {
+          appliedConstraintNotes.push(
+            `Recalled brand preference (${memoryHints.preferredBrands.join(', ')}) noted; current catalog quotations list generic specs, so confirm ${memoryHints.preferredBrands.join(', ')} OEM SKU before issuing PO`
+          );
+        }
+      }
+
+      const b = candidates[0] || rec.bestOption;
       const orderTotal = b.totalAmount;
       deterministicAnswer =
         `For ${rec.quantity} units of "${rec.productName}", VendorIQ recommends **${b.vendorName}** (Score: ${b.scores.finalScore}/100).\n` +
         `• Unit Price: ₹${b.unitPrice.toLocaleString('en-IN')} · Estimated Order Total (incl. GST): ₹${orderTotal.toLocaleString('en-IN')}\n` +
-        `• Delivery: ${b.deliveryDays} days · Breakdown: Price ${b.scores.priceScore}, Delivery ${b.scores.deliveryScore}, Quality ${b.scores.qualityScore}, Reliability ${b.scores.reliabilityScore}\n` +
-        `• Justification: ${rec.explanation}`;
-      evidence = rec.ranked.map((r) => ({
+        `• Warranty: ${b.warrantyMonths || 12} months · Delivery: ${b.deliveryDays} days · Breakdown: Price ${b.scores.priceScore}, Delivery ${b.scores.deliveryScore}, Quality ${b.scores.qualityScore}, Reliability ${b.scores.reliabilityScore}\n` +
+        `• Justification: ${rec.explanation}` +
+        (appliedConstraintNotes.length ? `\n• Recalled Memory Context: ${appliedConstraintNotes.join('; ')}.` : '');
+
+      evidence = candidates.map((r) => ({
         label: `${r.vendorName}`,
-        value: `Score ${r.scores.finalScore}/100 · ₹${r.unitPrice.toLocaleString('en-IN')}/unit`,
+        value: `Score ${r.scores.finalScore}/100 · ₹${r.unitPrice.toLocaleString('en-IN')}/unit · ${r.warrantyMonths || 12}m warranty`,
       }));
       metrics = { bestScore: b.scores.finalScore, totalOrderValue: orderTotal, savingsVsHighest: rec.savingsVsHighest };
       suggestedActions = ['Approve Recommendation in AI Recommendations', 'Generate Draft Purchase Order'];
-      groundedFacts = rec;
+      groundedFacts = { ...rec, appliedConstraintNotes, bestOption: b };
     }
   } else if (/risk|danger|warning|critical|high-risk/.test(ql)) {
     intent = 'risk_overview';
@@ -482,14 +622,20 @@ const handleProcurementQuery = async (question) => {
     }
   }
 
-  // Optional LLM phrasing polish strictly grounded in deterministicFacts
+  // Step 3: Optional LLM phrasing polish strictly grounded in deterministicFacts & recalled memory
   let mode = 'deterministic-grounded';
   let finalAnswer = deterministicAnswer;
 
+  const recalledSummaryText = recalledMemories.length
+    ? `\n\nRecalled User Preferences/Context (${memoryStatus.primarySource}):\n${recalledMemories
+        .map((m) => `- ${m.title}: ${m.summary || m.text}`)
+        .join('\n')}`
+    : '';
+
   const llmRes = await generateLlmResponse({
     systemPrompt:
-      'You are VendorIQ Intelligence, an enterprise procurement analyst. Rewrite or summarize ONLY the provided verified database facts into a crisp, executive answer in INR (₹). NEVER invent numbers, vendors, or statistics not present in the facts.',
-    userPrompt: `User Question: ${q}\n\nVerified Backend Answer:\n${deterministicAnswer}\n\nVerified Evidence:\n${JSON.stringify(
+      'You are VendorIQ Intelligence, an enterprise procurement analyst. Rewrite or summarize ONLY the provided verified database facts and recalled user preferences into a crisp, executive answer in INR (₹). NEVER invent numbers, vendors, or statistics not present in the facts.',
+    userPrompt: `User Question: ${q}\n\nVerified Backend Answer:\n${deterministicAnswer}${recalledSummaryText}\n\nVerified Evidence:\n${JSON.stringify(
       evidence
     )}`,
   });
@@ -499,12 +645,58 @@ const handleProcurementQuery = async (question) => {
     mode = `llm-grounded-${llmRes.provider}`;
   }
 
+  // Step 4: Selective Hindsight RETAIN for new durable preferences/decisions
+  const retainedMemories = [];
+  for (const cand of candidateMemories) {
+    const retainOutcome = await retainMemoryWithStatus({
+      company,
+      scope: 'user',
+      memoryKey: cand.memoryKey,
+      supersedeKey: cand.supersedeKey,
+      memoryType: cand.memoryType,
+      vendor: cand.vendor || null,
+      vendorName: cand.vendorName || '',
+      productName: cand.productName || '',
+      title: cand.title,
+      summary: cand.summary,
+      structuredData: cand.structuredData || {},
+      confidence: cand.confidence || 94,
+      createdBy: userId,
+      context: `VendorIQ Intelligence conversation (${intent})`,
+    });
+
+    retainedMemories.push({
+      id: retainOutcome.record._id,
+      title: cand.title,
+      summary: cand.summary,
+      hindsightSynced: retainOutcome.hindsightSynced,
+      syncStatus: retainOutcome.record.syncStatus,
+      warning: retainOutcome.warning || null,
+    });
+  }
+
+  // Never falsely report Hindsight storage when Hindsight failed
+  if (intent === 'memory_retained' && retainedMemories.some((r) => !r.hindsightSynced)) {
+    const warnMsg = retainedMemories.find((r) => r.warning)?.warning;
+    if (warnMsg) {
+      finalAnswer += `\n\nNote: ${warnMsg}`;
+    }
+  }
+
   return {
     intent,
     answer: finalAnswer,
     evidence,
     metrics,
     suggestedActions,
+    recalledMemories: recalledMemories.slice(0, 5).map((m) => ({
+      id: m._id || m.id,
+      title: m.title,
+      summary: m.summary || m.text,
+      source: m.source || memoryStatus.primarySource,
+    })),
+    retainedMemories,
+    memoryStatus,
     mode,
     groundedFactsAvailable: Boolean(groundedFacts),
   };

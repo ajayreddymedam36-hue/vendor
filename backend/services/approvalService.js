@@ -103,6 +103,8 @@ const decideApprovalRequest = async ({ requestId, decision, notes = '', user }) 
         });
         await storeBusinessMemory({
           company: reqDoc.company,
+          scope: 'user',
+          memoryKey: `approval_po_${po.poNumber}`,
           memoryType: 'approved_recommendation',
           vendor: po.vendor?._id,
           vendorName: po.vendor?.companyName || '',
@@ -116,6 +118,7 @@ const decideApprovalRequest = async ({ requestId, decision, notes = '', user }) 
           confidence: 95,
           sourceMission: reqDoc.mission,
           createdBy: user._id,
+          context: `Human approval ${reqDoc.requestCode}`,
         });
       }
     } else if (
@@ -137,6 +140,8 @@ const decideApprovalRequest = async ({ requestId, decision, notes = '', user }) 
         executionOutcome = `Negotiation message to ${neg.vendor?.companyName || 'Vendor'} confirmed & marked sent.`;
         await storeBusinessMemory({
           company: reqDoc.company,
+          scope: 'user',
+          memoryKey: `approval_neg_${neg._id}`,
           memoryType: 'negotiation_outcome',
           vendor: neg.vendor?._id,
           vendorName: neg.vendor?.companyName || '',
@@ -149,6 +154,7 @@ const decideApprovalRequest = async ({ requestId, decision, notes = '', user }) 
           confidence: 88,
           sourceMission: reqDoc.mission,
           createdBy: user._id,
+          context: `Approved vendor negotiation ${reqDoc.requestCode}`,
         });
       }
     } else if (

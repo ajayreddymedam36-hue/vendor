@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   MailCheck,
   ShieldCheck,
+  Brain,
+  AlertTriangle,
 } from 'lucide-react';
 import api from '../services/api';
 import Modal from '../components/ui/Modal';
@@ -98,6 +100,9 @@ const AssistantPage = () => {
           text: d.answer,
           evidence: d.evidence || [],
           suggestedActions: d.suggestedActions || [],
+          recalledMemories: d.recalledMemories || [],
+          retainedMemories: d.retainedMemories || [],
+          memoryStatus: d.memoryStatus || null,
           mode: d.mode,
         },
       ]);
@@ -221,9 +226,23 @@ const AssistantPage = () => {
               <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-900">
                 <Sparkles className="h-4 w-4 text-violet-600" /> VendorIQ Intelligence Agent
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                <ShieldCheck className="h-3.5 w-3.5" /> Grounded in MongoDB
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {aiStatus?.memoryStatus && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      aiStatus.memoryStatus.available
+                        ? 'bg-violet-50 text-violet-700'
+                        : 'bg-amber-50 text-amber-700'
+                    }`}
+                  >
+                    <Brain className="h-3.5 w-3.5" />
+                    {aiStatus.memoryStatus.available ? 'Hindsight Memory Active' : 'Memory: MongoDB Fallback'}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  <ShieldCheck className="h-3.5 w-3.5" /> Grounded in MongoDB
+                </span>
+              </div>
             </div>
 
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
@@ -237,6 +256,40 @@ const AssistantPage = () => {
                     }`}
                   >
                     <div className="whitespace-pre-line">{m.text}</div>
+                    {m.recalledMemories && m.recalledMemories.length > 0 && (
+                      <div className="mt-2.5 rounded-xl border border-violet-200/80 bg-violet-50/70 px-3 py-2 text-[11px] text-violet-900">
+                        <div className="mb-1 flex items-center gap-1.5 font-semibold text-violet-800">
+                          <Brain className="h-3.5 w-3.5" />
+                          Recalled Context ({m.memoryStatus?.primarySource === 'hindsight' ? 'Hindsight' : 'MongoDB Fallback'})
+                        </div>
+                        <ul className="space-y-0.5 text-violet-800">
+                          {m.recalledMemories.slice(0, 3).map((rm, rIdx) => (
+                            <li key={rIdx}>• {rm.title || rm.summary}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {m.retainedMemories && m.retainedMemories.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {m.retainedMemories.map((ret, retIdx) => (
+                          <span
+                            key={retIdx}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                              ret.hindsightSynced
+                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                            }`}
+                          >
+                            {ret.hindsightSynced ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : (
+                              <AlertTriangle className="h-3 w-3" />
+                            )}
+                            {ret.hindsightSynced ? `Retained to Hindsight: ${ret.title}` : `Saved to Fallback Only: ${ret.title}`}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {m.evidence && m.evidence.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-200/70 pt-2">
                         {m.evidence.map((ev, idx) => (

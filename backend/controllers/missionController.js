@@ -3,8 +3,13 @@ const AgentExecutionLog = require('../models/AgentExecutionLog');
 const { createAndLaunchMission, retryMissionStep } = require('../agents/orchestratorService');
 const { AGENT_CATALOG } = require('../agents/specializedAgents');
 const { listToolCatalog } = require('../agents/toolRegistry');
-const { listMemories, storeBusinessMemory } = require('../services/agentMemoryService');
-const AgentMemory = require('../models/AgentMemory');
+const {
+  listMemories,
+  retainMemoryWithStatus,
+  recallMemoriesWithContext,
+  deleteMemoryRecord,
+  getMemorySystemStatus,
+} = require('../services/agentMemoryService');
 
 const startMission = async (req, res, next) => {
   try {
@@ -161,12 +166,44 @@ const getAgentLogs = async (req, res, next) => {
 
 const getMemories = async (req, res, next) => {
   try {
-    const { memoryType = 'All' } = req.query;
-    const memories = await listMemories({
+    const { memoryType = 'All', scope = 'all' } = req.query;
+    const [memories, status] = await Promise.all([
+      listMemories({
+        company: req.user.company || 'NexaTech Manufacturing',
+        userId: req.user._id,
+        memoryType,
+        scope,
+      }),
+      getMemorySystemStatus(req.user),
+    ]);
+    res.json({ success: true, data: memories, status });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const recallMemoriesEndpoint = async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) {
+      return res.status(400).json({ success: false, message: 'Query parameter q is required.' });
+    }
+    const result = await recallMemoriesWithContext({
       company: req.user.company || 'NexaTech Manufacturing',
-      memoryType,
+      userId: req.user._id,
+      query: q,
+      limit: Number(req.query.limit) || 10,
     });
-    res.json({ success: true, data: memories });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getMemoryStatus = async (req, res, next) => {
+  try {
+    const status = await getMemorySystemStatus(req.user);
+    res.json({ success: true, data: status });
   } catch (error) {
     next(error);
   }
@@ -174,12 +211,19 @@ const getMemories = async (req, res, next) => {
 
 const createMemory = async (req, res, next) => {
   try {
-    const mem = await storeBusinessMemory({
+    const outcome = await retainMemoryWithStatus({
       ...req.body,
+      scope: req.body.scope === 'organization' ? 'organization' : 'user',
       company: req.user.company || 'NexaTech Manufacturing',
       createdBy: req.user._id,
+      context: 'Manual memory entry via Agent Memory Manager',
     });
-    res.status(201).json({ success: true, data: mem });
+    res.status(201).json({
+      success: true,
+      data: outcome.record,
+      hindsightSynced: outcome.hindsightSynced,
+      warning: outcome.warning,
+    });
   } catch (error) {
     next(error);
   }
@@ -187,9 +231,18 @@ const createMemory = async (req, res, next) => {
 
 const deleteMemory = async (req, res, next) => {
   try {
-    await AgentMemory.findByIdAndUpdate(req.params.id, { isActive: false });
-    res.json({ success: true, message: 'Business memory archived.' });
+    const result = await deleteMemoryRecord({ id: req.params.id, user: req.user });
+    res.json({
+      success: true,
+      data: result,
+      message: result.hindsightDeleted
+        ? 'Memory deleted from Hindsight and archived in MongoDB.'
+        : 'Memory archived in MongoDB.',
+    });
   } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     next(error);
   }
 };
@@ -202,6 +255,8 @@ module.exports = {
   getCommandCenterStatus,
   getAgentLogs,
   getMemories,
+  recallMemoriesEndpoint,
+  getMemoryStatus,
   createMemory,
   deleteMemory,
 };
