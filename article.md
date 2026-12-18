@@ -1,4 +1,4 @@
-# Keeping Pricing Math in Code and Context in Hindsight
+# Why I Paired Deterministic Procurement Scoring With Hindsight Memory
 
 A procurement assistant that forgets a buyer’s two-year warranty rule five minutes after hearing it will happily recommend the cheapest unreliable supplier in the database. That exact failure pushed me to rethink how state and context move through VendorIQ, a multi-agent procurement platform I built with React, Node.js, Express, MongoDB, and Hindsight.
 
