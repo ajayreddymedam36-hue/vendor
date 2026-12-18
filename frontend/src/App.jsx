@@ -160,7 +160,8 @@ const AppRoutes = () => {
         <Route path="agents" element={<AgentCommandCenterPage />} />
         <Route path="missions" element={<ProcurementMissionsPage />} />
         <Route path="approvals" element={<ApprovalCenterPage />} />
-        <Route path="agent-history" element={<AgentActivityHistoryPage />} />
+        <Route path="agent-memory" element={<AgentActivityHistoryPage defaultTab="memory" />} />
+        <Route path="agent-history" element={<AgentActivityHistoryPage defaultTab="logs" />} />
         <Route path="proactive-alerts" element={<ProactiveAlertsPage />} />
       </Route>
 

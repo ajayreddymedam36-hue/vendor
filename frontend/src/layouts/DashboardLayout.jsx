@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   History,
   Radar,
+  Brain,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
@@ -44,6 +45,7 @@ const adminNavItems = [
 ];
 
 const agenticNavItems = [
+  { to: '/agent-memory', label: 'Hindsight Memory', icon: Brain },
   { to: '/agents', label: 'Agent Command Center', icon: Cpu },
   { to: '/missions', label: 'Procurement Missions', icon: Rocket },
   { to: '/approvals', label: 'Approval Center', icon: ShieldCheck },

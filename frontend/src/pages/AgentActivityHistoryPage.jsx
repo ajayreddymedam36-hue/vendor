@@ -6,8 +6,12 @@ import LoadingSpinner from '../components/ui/LoadingSpinner';
 import { formatDate } from '../utils/formatters';
 import { formatToolLabel, formatEventLabel, cleanLogMessage } from '../utils/agentLabels';
 
-const AgentActivityHistoryPage = () => {
-  const [tab, setTab] = useState('logs'); // 'logs' | 'memory'
+const AgentActivityHistoryPage = ({ defaultTab = 'logs' }) => {
+  const [tab, setTab] = useState(defaultTab); // 'logs' | 'memory'
+
+  useEffect(() => {
+    setTab(defaultTab);
+  }, [defaultTab]);
   const [logs, setLogs] = useState([]);
   const [memories, setMemories] = useState([]);
   const [memoryStatus, setMemoryStatus] = useState(null);
