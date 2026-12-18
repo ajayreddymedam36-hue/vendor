@@ -330,8 +330,8 @@ const parseRecalledHints = (memories = []) => {
         summary: m.summary || m.text,
         source: m.source || 'hindsight',
       });
-    } else if (/(?:previously selected|user selected)\s+([^.\n]+)/i.test(text)) {
-      const sel = text.match(/(?:previously selected|user selected)\s+([A-Z][A-Za-z0-9&.\-\s]+?)(?:\s+because\s+([^.\n]+))?(?:[.\n]|$)/i);
+    } else if (/(?:previously\s+selected|user\s+selected|user\s+chose|selected|chose)\s+([A-Z][A-Za-z0-9&.\-\s]+?)(?:\s+(?:because|due\s+to|since|for)\s+([^.\n]+))?(?:[.\n]|$)/i.test(text)) {
+      const sel = text.match(/(?:previously\s+selected|user\s+selected|user\s+chose|selected|chose)\s+([A-Z][A-Za-z0-9&.\-\s]+?)(?:\s+(?:because|due\s+to|since|for)\s+([^.\n]+))?(?:[.\n]|$)/i);
       if (sel) {
         vendorSelections.push({
           vendorName: sel[1].trim(),

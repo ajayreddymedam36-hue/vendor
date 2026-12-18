@@ -314,6 +314,16 @@ const recallFromHindsight = async ({
     };
   } catch (err) {
     const safeMsg = formatSafeError(err);
+    if (err.statusCode === 404 || /bank\s+['"]?[^'"]+['"]?\s+not found/i.test(safeMsg)) {
+      clearOperationalError();
+      return {
+        ok: true,
+        bankId,
+        results: [],
+        entities: {},
+        emptyBank: true,
+      };
+    }
     recordOperationalError(err, safeMsg);
     console.warn(`[VendorIQ Hindsight] recall failed (${bankId}): ${safeMsg}`);
     return {

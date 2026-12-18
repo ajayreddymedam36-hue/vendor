@@ -11,10 +11,13 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'vendoriq-test-secret-key-minimum-length-32';
 process.env.LLM_PROVIDER = 'none';
 process.env.HINDSIGHT_ENABLED = 'true';
-process.env.HINDSIGHT_TIMEOUT_MS = process.env.LIVE_HINDSIGHT_TEST_URL ? '20000' : '2500';
+process.env.HINDSIGHT_TIMEOUT_MS = process.env.LIVE_HINDSIGHT_TEST_URL ? '30000' : '2500';
 process.env.USE_MEMORY_DB_FALLBACK = 'true';
 if (process.env.LIVE_HINDSIGHT_TEST_URL) {
   process.env.HINDSIGHT_BANK_PREFIX = `vqiq_e2e_${Date.now().toString().slice(-6)}`;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(process.env.LIVE_HINDSIGHT_TEST_URL)) {
+    process.env.HINDSIGHT_API_KEY = '';
+  }
 }
 
 /**
