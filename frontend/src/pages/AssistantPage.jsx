@@ -17,14 +17,15 @@ import Modal from '../components/ui/Modal';
 import { formatINR, formatDate } from '../utils/formatters';
 
 const EXAMPLE_PROMPTS = [
+  'I prefer Dell laptops with a two-year warranty.',
+  'Find laptops for my company.',
+  'I selected ABC Technologies because their quotation was better.',
+  'Which vendor did I select previously and why?',
+  'My budget has increased from ₹50,000 to ₹65,000.',
   'Which is our best-performing vendor?',
   'Compare the latest three quotations.',
   'Which vendors have high delivery delays?',
-  'Find the cheapest laptop supplier.',
-  'Which vendor should I select for 100 laptops?',
   'Show vendors whose contracts expire soon.',
-  'How much can we save by choosing Apex Microsystems?',
-  'Explain why BudgetTech received a low score.',
 ];
 
 const AssistantPage = () => {
